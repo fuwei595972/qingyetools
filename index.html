@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>轻页工具箱 · PDF、Word、Excel、PPT，一个工具全都能处理</title>
+<meta name="description" content="三大板块十九个工具，每个都同时支持 PDF、Word、Excel、PPT：整理与优化（合并拆分、排列旋转、压缩修复）、格式转换（任意互转、转图片、提取文字、表格转 CSV）、编辑与增强（水印、去水印、页码、叠加内容、OCR、智能摘要、保持版式的翻译、文档对比）。全部在浏览器本地完成，文件不上传服务器，无需注册。">
+<meta name="theme-color" content="#e8453c">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23e8453c'/%3E%3Ctext x='32' y='44' font-size='30' font-family='PingFang SC,Microsoft YaHei,sans-serif' font-weight='700' fill='white' text-anchor='middle'%3E%E9%A1%B5%3C/text%3E%3C/svg%3E">
+<link rel="stylesheet" href="assets/css/style.css">
+<script>
+/* 语言在首屏渲染前定下来：上次选的语言包同步引入，避免中文先闪一下 */
+(function () {
+  var code = 'zh';
+  try {
+    var q = new URLSearchParams(location.search).get('lang');
+    var saved = localStorage.getItem('qy_lang');
+    if (q) { code = q; localStorage.setItem('qy_lang', q); }
+    else if (saved) { code = saved; }
+  } catch (e) { /* file:// 或隐私模式下 localStorage 可能不可用 */ }
+  if (code && code !== 'zh') {
+    document.documentElement.setAttribute('lang', code === 'fil' ? 'fil' : code);
+    document.documentElement.setAttribute('data-lang', code);
+    document.write('<script src="assets/js/lang/' + code + '.js"><\/script>');
+  }
+})();
+</script>
+</head>
+<body>
+
+<header class="site-header" id="siteHeader"></header>
+
+<main id="app">
+  <div class="loading-screen"><div style="text-align:center"><div class="spinner"></div>正在加载工具箱…</div></div>
+</main>
+
+<footer class="site-footer" id="siteFooter"></footer>
+
+<noscript>
+  <div style="padding:40px;text-align:center">这个工具需要启用 JavaScript 才能处理文件。</div>
+</noscript>
+
+<script src="assets/vendor/pdf-lib.min.js"></script>
+<script src="assets/vendor/pdf.min.js"></script>
+<script src="assets/vendor/fflate.min.js"></script>
+<script src="assets/js/config.js"></script>
+<script src="assets/js/util.js"></script>
+<script src="assets/js/i18n.js"></script>
+<script src="assets/js/engine.js"></script>
+<script src="assets/js/office.js"></script>
+<script src="assets/js/compose.js"></script>
+<script src="assets/js/conv.js"></script>
+<script src="assets/js/ppt.js"></script>
+<script src="assets/js/uni.js"></script>
+<script src="assets/js/diff.js"></script>
+<script src="assets/js/ai.js"></script>
+<script src="assets/js/pages.js"></script>
+<script src="assets/js/app.js"></script>
+</body>
+</html>
