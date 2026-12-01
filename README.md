@@ -4,8 +4,9 @@ PDF / Word / Excel / PPT 共 19 个工具，全部在浏览器本地处理，文
 
 ## 线上地址
 
-- Vercel：https://qingyetools.vercel.app
-- Cloudflare Pages：https://qingyetools.pages.dev
+- **https://qingyetools.pages.dev**
+
+由 Cloudflare Pages 托管，源仓库为本仓库 `main` 分支。向 `main` 推送代码后会自动构建并部署。
 
 ## 本地预览
 
@@ -27,3 +28,19 @@ assets/js/          业务模块（19 个工具的实现）
 assets/js/lang/     语言包
 assets/vendor/      第三方库
 ```
+
+## 部署
+
+推送到 `main` 分支即自动部署：
+
+```bash
+git push origin main
+```
+
+Cloudflare Pages 构建配置：
+
+| 项 | 值 |
+| --- | --- |
+| Framework preset | None |
+| Build command | （留空） |
+| Build output directory | `/` |
