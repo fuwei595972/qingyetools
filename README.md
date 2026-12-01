@@ -4,7 +4,7 @@ PDF / Word / Excel / PPT 共 19 个工具，全部在浏览器本地处理，文
 
 ## 线上地址
 
-- **https://qingyetools.pages.dev**
+- **https://qytb.pages.dev**  （14 个字符，短域名）
 
 由 Cloudflare Pages 托管，源仓库为本仓库 `main` 分支。向 `main` 推送代码后会自动构建并部署。
 
