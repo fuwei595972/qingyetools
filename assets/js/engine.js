@@ -446,8 +446,11 @@
       const tc = await page.getTextContent();
       const items = [];
       tc.items.forEach((it) => {
-        const str = it.str;
-        if (!str || !str.length) return;
+        /* 有些 PDF 的文本层夹着 NUL 等控制字符（\u0000 等），留着会污染
+           转出来的 Word / Excel / 文本，这里直接清掉 */
+        const str = String(it.str == null ? '' : it.str)
+          .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g, '');
+        if (!str.length) return;
         const t = it.transform || [1, 0, 0, 1, 0, 0];
         const size = Math.sqrt(t[2] * t[2] + t[3] * t[3]) || Math.abs(t[3]) || 10;
         items.push({
