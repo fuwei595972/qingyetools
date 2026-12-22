@@ -1213,6 +1213,12 @@
           let note = window.UNI.label(kind) + ' → ' + (outExt === 'ZIP' ? '多页图片（ZIP）' : outExt);
           if (r.pages) note += ' · ' + r.pages + (outExt === 'PPTX' ? ' 张幻灯片' : ' 页');
           if (r.from && r.from !== 'pdf' && opt.target !== 'pdf' && outExt !== 'ZIP') note += ' · 经 PDF 中转';
+          if (r.skipped && r.skipped.length) {
+            const badPages = Array.from(new Set(r.skipped.map((x) => x.slide))).sort((a, b) => a - b);
+            const exts = Array.from(new Set(r.skipped.map((x) => String(x.src).split('.').pop().toUpperCase())));
+            note += ' · 注意：第 ' + badPages.join('、') + ' 页有 ' + r.skipped.length +
+              ' 张矢量图（' + exts.join('/') + '）浏览器无法渲染，已跳过，建议改用 PowerPoint 导出';
+          }
           result = { blob: r.blob, name: r.name, note: note };
           break;
         }
