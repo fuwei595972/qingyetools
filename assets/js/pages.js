@@ -533,12 +533,16 @@
   };
 
   /* 该工具收哪几种格式 */
+  /* allKinds：所有能识别的格式都收（格式转换这类「源文件是什么都行」的工具）。
+     以前 convert 只按默认 MAIN4 放行，文案写着支持图片/文本/CSV，传进去却被拒。 */
   function inputKinds(t) {
+    if (t && t.allKinds) return ['pdf', 'docx', 'xlsx', 'pptx', 'csv', 'txt', 'img'];
     return (t && t.inputs) || window.UNI.MAIN;
   }
 
   /* 一个描述「这个工具收什么」的文案 */
   function inputLabel(t) {
+    if (t && t.allKinds) return 'PDF / Word / Excel / PPT / CSV / 文本 / 图片 文件';
     const ks = inputKinds(t);
     if (ks.length >= 4) return 'PDF / Word / Excel / PPT 文件';
     return ks.map((k) => window.UNI.label(k)).join(' / ') + ' 文件';
