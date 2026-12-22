@@ -12,7 +12,12 @@
   const R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
   const S = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
 
-  const esc = (s) => String(s == null ? '' : s)
+  /* XML 1.0 不允许出现的控制字符（\t \n \r 除外）。
+     PDF 抽取的文字里常夹着 NUL（\u0000）等控制符，直接塞进 w:t / <t> 会让整个
+     document.xml / sheet.xml 不是合法 XML，Word / Excel 打开就报文件损坏。 */
+  const xmlIllegal = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g;
+  const xmlSafe = (s) => String(s == null ? '' : s).replace(xmlIllegal, '');
+  const esc = (s) => xmlSafe(s)
     .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;').replace(/\r/g, '');
 
@@ -648,6 +653,24 @@
      sheets: [{ name, rows: [[value]], header: bool, widths: [chars] }]
      =========================================================== */
   O.buildXlsx = function (sheets) {
+    /* Excel 对工作表名的硬限制：≤31 字、不能含 []:*?/\、首尾不能是单引号、不能重名。
+       之前 CSV 转 Excel 直接拿文件名当表名（截到 40 字），长文件名生成的 xlsx
+       Excel 直接打不开。这里统一收口，不管调用方传什么都能产出合法工作簿。 */
+    const usedNames = {};
+    const sheetName = (raw, i) => {
+      let n = xmlSafe(raw).replace(/[\[\]:*?\/\\]/g, '_').replace(/^'+|'+$/g, '').trim();
+      if (!n) n = 'Sheet' + (i + 1);
+      if (n.length > 31) n = n.slice(0, 31);
+      let base = n, k = 2;
+      while (usedNames[n.toLowerCase()]) {
+        const suf = ' (' + (k++) + ')';
+        n = base.slice(0, 31 - suf.length) + suf;
+      }
+      usedNames[n.toLowerCase()] = 1;
+      return n;
+    };
+    const sheetNames = sheets.map((s, i) => sheetName(s && s.name, i));
+
     const colName = (i) => {
       let s = '';
       let n = i + 1;
@@ -686,7 +709,7 @@
 
     const wbXml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
       '<workbook xmlns="' + S + '" xmlns:r="' + R + '"><sheets>' +
-      sheets.map((s, i) => '<sheet name="' + esc(s.name || ('Sheet' + (i + 1))) + '" sheetId="' + (i + 1) + '" r:id="rId' + (i + 1) + '"/>').join('') +
+      sheets.map((s, i) => '<sheet name="' + esc(sheetNames[i]) + '" sheetId="' + (i + 1) + '" r:id="rId' + (i + 1) + '"/>').join('') +
       '</sheets></workbook>';
 
     const wbRels = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
