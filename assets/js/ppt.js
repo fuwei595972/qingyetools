@@ -782,6 +782,11 @@
       '<Override PartName="/ppt/slideMasters/slideMaster1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slideMaster+xml"/>' +
       '<Override PartName="/ppt/slideLayouts/slideLayout1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slideLayout+xml"/>' +
       '<Override PartName="/ppt/theme/theme1.xml" ContentType="application/vnd.openxmlformats-officedocument.theme+xml"/>' +
+      '<Override PartName="/ppt/presProps.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.presProps+xml"/>' +
+      '<Override PartName="/ppt/viewProps.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.viewProps+xml"/>' +
+      '<Override PartName="/ppt/tableStyles.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.tableStyles+xml"/>' +
+      '<Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/>' +
+      '<Override PartName="/docProps/app.xml" ContentType="application/vnd.openxmlformats-officedocument.extended-properties+xml"/>' +
       slides.map((_, i) => '<Override PartName="/ppt/slides/slide' + (i + 1) + '.xml" ' +
         'ContentType="application/vnd.openxmlformats-officedocument.presentationml.slide+xml"/>').join('') +
       '</Types>');
@@ -790,6 +795,8 @@
       '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
       '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
       '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="ppt/presentation.xml"/>' +
+      '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/>' +
+      '<Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/extended-properties" Target="docProps/app.xml"/>' +
       '</Relationships>');
 
     files['ppt/presentation.xml'] = enc.encode(
@@ -799,15 +806,58 @@
       '<p:sldIdLst>' + slides.map((_, i) =>
         '<p:sldId id="' + (256 + i) + '" r:id="rId' + (i + 2) + '"/>').join('') + '</p:sldIdLst>' +
       '<p:sldSz cx="' + cx + '" cy="' + cy + '"/><p:notesSz cx="6858000" cy="9144000"/>' +
+      '<p:defaultTextStyle><a:defPPr><a:defRPr lang="zh-CN"/></a:defPPr></p:defaultTextStyle>' +
       '</p:presentation>');
 
+    /* 关系 id 接着幻灯片往后排：presProps / viewProps / theme / tableStyles */
+    const ridBase = n + 2;
     files['ppt/_rels/presentation.xml.rels'] = enc.encode(
       '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
       '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
       '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideMaster" Target="slideMasters/slideMaster1.xml"/>' +
       slides.map((_, i) => '<Relationship Id="rId' + (i + 2) +
         '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Target="slides/slide' + (i + 1) + '.xml"/>').join('') +
+      '<Relationship Id="rId' + ridBase + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/presProps" Target="presProps.xml"/>' +
+      '<Relationship Id="rId' + (ridBase + 1) + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/viewProps" Target="viewProps.xml"/>' +
+      '<Relationship Id="rId' + (ridBase + 2) + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme" Target="theme/theme1.xml"/>' +
+      '<Relationship Id="rId' + (ridBase + 3) + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/tableStyles" Target="tableStyles.xml"/>' +
       '</Relationships>');
+
+    /* 下面这些是 PowerPoint 自己存盘时都会带上的辅助部件。
+       以前只写了 presentation / master / layout / theme / slides，python-pptx 能读，
+       但 PowerPoint 直接报「文件或目录损坏」——尤其是每页必须用关系指向 slideLayout。 */
+    files['ppt/presProps.xml'] = enc.encode(
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+      '<p:presentationPr xmlns:a="' + NS.a + '" xmlns:r="' + NS.r + '" xmlns:p="' + NS.p + '"/>');
+    files['ppt/viewProps.xml'] = enc.encode(
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+      '<p:viewPr xmlns:a="' + NS.a + '" xmlns:r="' + NS.r + '" xmlns:p="' + NS.p + '">' +
+      '<p:gridSpacing cx="72008" cy="72008"/></p:viewPr>');
+    files['ppt/tableStyles.xml'] = enc.encode(
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+      '<a:tblStyleLst xmlns:a="' + NS.a + '" def="{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}"/>');
+
+    const nowIso = new Date().toISOString().replace(/\.\d+Z$/, 'Z');
+    files['docProps/core.xml'] = enc.encode(
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+      '<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" ' +
+      'xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" ' +
+      'xmlns:dcmitype="http://purl.org/dc/dcmitype/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">' +
+      '<dc:title></dc:title><dc:creator>轻页工具箱</dc:creator><cp:lastModifiedBy>轻页工具箱</cp:lastModifiedBy>' +
+      '<cp:revision>1</cp:revision>' +
+      '<dcterms:created xsi:type="dcterms:W3CDTF">' + nowIso + '</dcterms:created>' +
+      '<dcterms:modified xsi:type="dcterms:W3CDTF">' + nowIso + '</dcterms:modified>' +
+      '</cp:coreProperties>');
+    files['docProps/app.xml'] = enc.encode(
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+      '<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties" ' +
+      'xmlns:vt="http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes">' +
+      '<TotalTime>0</TotalTime><Words>0</Words><Application>轻页工具箱</Application>' +
+      '<PresentationFormat>宽屏</PresentationFormat><Paragraphs>0</Paragraphs>' +
+      '<Slides>' + n + '</Slides><Notes>0</Notes><HiddenSlides>0</HiddenSlides><MMClips>0</MMClips>' +
+      '<ScaleCrop>false</ScaleCrop><Company></Company><LinksUpToDate>false</LinksUpToDate>' +
+      '<SharedDoc>false</SharedDoc><HyperlinksChanged>false</HyperlinksChanged><AppVersion>16.0000</AppVersion>' +
+      '</Properties>');
 
     files['ppt/slideMasters/slideMaster1.xml'] = enc.encode(
       '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
@@ -845,6 +895,7 @@
         '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
         '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
         '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/image' + (i + 1) + '.jpeg"/>' +
+        '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout" Target="../slideLayouts/slideLayout1.xml"/>' +
         '</Relationships>');
       files['ppt/media/image' + (i + 1) + '.jpeg'] = media[i];
     });
