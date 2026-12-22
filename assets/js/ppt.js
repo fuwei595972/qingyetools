@@ -55,14 +55,51 @@
     hlink: '#0563C1', folHlink: '#954F72'
   };
 
+  /* 主题色修饰：lumMod / lumOff / tint / shade 等，表格底色大量用到（如 tx2 提亮成浅蓝灰） */
+  function applyColorMods(hex, node) {
+    if (!hex || !node) return hex;
+    /* 这些修饰是 schemeClr 的子元素：<a:lumMod val="60000"/>，不是属性 */
+    const g = (n) => { const el = first(node, n); return el ? num(attr(el, 'val'), 100000) / 100000 : null; };
+    if (!['lumMod', 'lumOff', 'tint', 'shade', 'satMod'].some((k) => g(k) != null)) return hex;
+    const m = String(hex).replace('#', '');
+    const R0 = parseInt(m.slice(0, 2), 16) / 255, G0 = parseInt(m.slice(2, 4), 16) / 255, B0 = parseInt(m.slice(4, 6), 16) / 255;
+    const mx = Math.max(R0, G0, B0), mn = Math.min(R0, G0, B0);
+    let l = (mx + mn) / 2, s = 0, h = 0;
+    if (mx !== mn) {
+      const d = mx - mn;
+      s = l > 0.5 ? d / (2 - mx - mn) : d / (mx + mn);
+      h = mx === R0 ? (G0 - B0) / d + (G0 < B0 ? 6 : 0) : mx === G0 ? (B0 - R0) / d + 2 : (R0 - G0) / d + 4;
+      h /= 6;
+    }
+    if (g('satMod') != null) s *= g('satMod');
+    if (g('lumMod') != null) l *= g('lumMod');
+    if (g('lumOff') != null) l += g('lumOff');
+    if (g('tint') != null) l = l * g('tint') + (1 - g('tint'));
+    if (g('shade') != null) l *= g('shade');
+    s = Math.max(0, Math.min(1, s)); l = Math.max(0, Math.min(1, l));
+    const hue2 = (p, q, t) => {
+      if (t < 0) t += 1; if (t > 1) t -= 1;
+      if (t < 1 / 6) return p + (q - p) * 6 * t;
+      if (t < 1 / 2) return q;
+      if (t < 2 / 3) return p + (q - p) * (2 / 3 - t) * 6;
+      return p;
+    };
+    let R, G, B;
+    if (s === 0) { R = G = B = l; }
+    else { const q = l < 0.5 ? l * (1 + s) : l + s - l * s; const p = 2 * l - q;
+      R = hue2(p, q, h + 1 / 3); G = hue2(p, q, h); B = hue2(p, q, h - 1 / 3); }
+    const to = (v) => ('0' + Math.round(Math.max(0, Math.min(1, v)) * 255).toString(16)).slice(-2);
+    return '#' + to(R) + to(G) + to(B);
+  }
+
   function colorOf(host) {
     if (!host) return null;
     const fill = first(host, 'solidFill');
     if (!fill) return null;
     const srgb = first(fill, 'srgbClr');
-    if (srgb) return '#' + (attr(srgb, 'val') || '000000');
+    if (srgb) return applyColorMods('#' + (attr(srgb, 'val') || '000000'), srgb);
     const scheme = first(fill, 'schemeClr');
-    if (scheme) return SCHEME[attr(scheme, 'val')] || null;
+    if (scheme) return applyColorMods(SCHEME[attr(scheme, 'val')] || null, scheme);
     const prst = first(fill, 'prstClr');
     if (prst) return '#' + (attr(prst, 'val') || '000000');
     return null;
@@ -184,7 +221,7 @@
     return a === 'ctr' ? 'ctr' : a === 'b' ? 'b' : 't';
   }
 
-  function collectShapes(tree, out, xf, zip, rels, media) {
+  function collectShapes(tree, out, xf, zip, rels, media, skipPh) {
     Array.from(tree.children).forEach((node) => {
       const ln = node.localName;
 
@@ -199,11 +236,13 @@
           };
         }
         const sub = first(node, 'spTree') || node;
-        collectShapes(sub, out, compose(xf, inner), zip, rels, media);
+        collectShapes(sub, out, compose(xf, inner), zip, rels, media, skipPh);
         return;
       }
 
       if (ln === 'sp') {
+        /* 版式/母版里的占位符是给内容留的坑，不是真实内容，跳过 */
+        if (skipPh && all(node, 'ph').length) return;
         const spPr = first(node, 'spPr');
         const g = xfrmOf(spPr);
         if (!g || !g.cx || !g.cy) return;
@@ -239,7 +278,7 @@
         out.push({
           kind: 'pic',
           x: pos.x, y: pos.y, w: g.cx * xf.sx, h: g.cy * xf.sy, rot: g.rot,
-          data: data, isPng: isPng
+          data: data, isPng: isPng, src: target
         });
         return;
       }
@@ -248,31 +287,59 @@
         const g = xfrmOf(node);
         const tbl = all(node, 'tbl')[0];
         if (!g || !tbl) return;
-        /* 表格：按行读文字，行高均分，列宽按 gridCol 比例 */
+        /* 表格：列宽按 gridCol、行高按 tr@h；处理 gridSpan / rowSpan / hMerge / vMerge 与单元格底色边框 */
         const rows = all(tbl, 'tr');
         const cols = all(tbl, 'gridCol').map((c) => num(attr(c, 'w'), 0) || 1);
         const sumW = cols.reduce((a, b) => a + b, 0) || 1;
         const colW = cols.map((c) => (c / sumW) * g.cx);
-        let ty = g.y;
-        const rowH = rows.length ? g.cy / rows.length : 0;
-        rows.forEach((tr) => {
-          let tx = g.x;
+        const colX = [];
+        let cx0 = 0;
+        colW.forEach((w) => { colX.push(cx0); cx0 += w; });
+        const rowH = rows.map((tr) => num(attr(tr, 'h'), 0) || (rows.length ? g.cy / rows.length : 0));
+        const sumH = rowH.reduce((a, b) => a + b, 0) || 1;
+        const rowHn = rowH.map((h) => (h / sumH) * g.cy);
+        const rowTop = [];
+        let ry0 = 0;
+        rowHn.forEach((h) => { rowTop.push(ry0); ry0 += h; });
+
+        rows.forEach((tr, ri) => {
           const cells = all(tr, 'tc');
-          cells.forEach((tc, ci) => {
-            const w = colW[ci] || g.cx / Math.max(1, cells.length);
-            const tb = first(tc, 'txBody');
-            const paras = tb ? parseTextBody(tb) : [];
-            const p0 = applyXf(xf, tx, ty);
-            out.push({
-              kind: 'shape', x: p0.x, y: p0.y,
-              w: w * xf.sx, h: rowH * xf.sy, rot: 0,
-              geom: 'rect', fill: null, line: '#D0D5DD',
-              anchor: tb ? anchorOf(tb) : 't',
-              paras: paras, tableCell: true
-            });
-            tx += w;
+          let ci = 0;
+          cells.forEach((tc) => {
+            const span = Math.max(1, parseInt(attr(tc, 'gridSpan') || '1', 10) || 1);
+            const rspan = Math.max(1, parseInt(attr(tc, 'rowSpan') || '1', 10) || 1);
+            const hMerge = attr(tc, 'hMerge') === '1';
+            const vMerge = attr(tc, 'vMerge') === '1';
+            if (!(hMerge || vMerge)) {
+              let w = 0;
+              for (let k = 0; k < span; k++) w += colW[ci + k] || 0;
+              if (!w) w = g.cx / Math.max(1, cells.length);
+              let h = 0;
+              for (let k = 0; k < rspan; k++) h += rowHn[ri + k] || 0;
+              if (!h) h = rowHn[ri] || 0;
+
+              const tcPr = first(tc, 'tcPr');
+              let fill = null, line = null;
+              if (tcPr) {
+                fill = colorOf(tcPr);
+                const lnNode = first(tcPr, 'lnL') || first(tcPr, 'lnT') || first(tcPr, 'lnR') || first(tcPr, 'lnB');
+                line = lnNode ? colorOf(lnNode) : null;
+              }
+
+              const tb = first(tc, 'txBody');
+              const paras = tb ? parseTextBody(tb) : [];
+              const anch = tcPr ? attr(tcPr, 'anchor') : null;
+              const p0 = applyXf(xf, g.x + (colX[ci] || 0), g.y + (rowTop[ri] || 0));
+              out.push({
+                kind: 'shape', x: p0.x, y: p0.y,
+                w: w * xf.sx, h: h * xf.sy, rot: 0,
+                geom: 'rect', fill: fill, line: line || '#BFC4CC',
+                anchor: anch === 'ctr' ? 'ctr' : anch === 'b' ? 'b' : (tb ? anchorOf(tb) : 't'),
+                paras: paras, tableCell: true
+              });
+            }
+            ci += span;
           });
-          ty += rowH;
         });
       }
     });
@@ -307,19 +374,45 @@
     }
     if (!paths.length) throw new Error('这份 .pptx 里没有找到任何幻灯片');
 
+    /* 解析任意一页 XML 里的形状；skipPh=true 时跳过占位符（版式/母版里的占位符不是内容） */
+    const shapeCache = {};
+    function shapesOf(xmlPath, skipPh) {
+      const key = xmlPath + (skipPh ? '|ph' : '|all');
+      if (shapeCache[key]) return shapeCache[key];
+      const buf = find(zip, xmlPath);
+      if (!buf) return (shapeCache[key] = []);
+      const sdoc = parseXml(txt(buf));
+      const base = xmlPath.replace(/[^/]+$/, '');
+      const srels = parseRels(zip, base + '_rels/' + xmlPath.split('/').pop() + '.rels', base);
+      const stree = all(sdoc.documentElement, 'spTree')[0];
+      const out = [];
+      if (stree) collectShapes(stree, out, IDENT, zip, srels, null, skipPh);
+      out.forEach((s) => { s.x /= EMU; s.y /= EMU; s.w /= EMU; s.h /= EMU; });
+      shapeCache[key] = out;
+      return out;
+    }
+    /* 版式（slideLayout）与母版（slideMaster）里的装饰形状：背景图、色块、页脚版权字等。
+       不画它们的话，靠白字配深色底板的页面会整页发白（字还在，但看不见）。 */
+    function decorationOf(rels) {
+      const lay = Object.values(rels).find((r) => /slideLayout$/.test(r.type || ''));
+      if (!lay || !lay.target) return [];
+      const layBase = lay.target.replace(/[^/]+$/, '');
+      const layRels = parseRels(zip, layBase + '_rels/' + lay.target.split('/').pop() + '.rels', layBase);
+      const mas = Object.values(layRels).find((r) => /slideMaster$/.test(r.type || ''));
+      let pre = [];
+      if (mas && mas.target) pre = shapesOf(mas.target, true).concat(pre);
+      return pre.concat(shapesOf(lay.target, true));
+    }
+
     const slides = paths.map((path) => {
       const data = find(zip, path);
       const doc = parseXml(txt(data));
       const base = path.replace(/[^/]+$/, '');
       const rels = parseRels(zip, base + '_rels/' + path.split('/').pop() + '.rels', base);
-      const tree = all(doc.documentElement, 'spTree')[0];
-      const shapes = [];
-      if (tree) collectShapes(tree, shapes, IDENT, zip, rels, null);
-      shapes.sort((a, b) => (a.kind === 'pic' ? 0 : 1) - (b.kind === 'pic' ? 0 : 1));
-      /* OOXML 里所有长度都是 EMU，这里统一换算成 PDF 的 pt（1pt = 12700 EMU） */
-      shapes.forEach((s) => {
-        s.x /= EMU; s.y /= EMU; s.w /= EMU; s.h /= EMU;
-      });
+      const own = shapesOf(path, false);
+      /* 图片垫在同页最底层（原逻辑保留），版式/母版装饰再垫在图片之下 */
+      own.sort((a, b) => (a.kind === 'pic' ? 0 : 1) - (b.kind === 'pic' ? 0 : 1));
+      const shapes = decorationOf(rels).concat(own);
       return { bg: bgOf(doc) || '#FFFFFF', shapes: shapes };
     });
 
@@ -416,7 +509,43 @@
     return c;
   }
 
-  function drawShape(doc, page, fonts, s, H) {
+  /* 浏览器能解码的图片类型；wmf / emf / wdp 等矢量图元文件只能由 Office 渲染 */
+  function imageMimeOf(target) {
+    const ext = String(target || '').split('.').pop().toLowerCase();
+    if (ext === 'png') return 'image/png';
+    if (ext === 'jpg' || ext === 'jpeg') return 'image/jpeg';
+    if (ext === 'gif') return 'image/gif';
+    if (ext === 'bmp') return 'image/bmp';
+    return null;
+  }
+
+  /* 按显示尺寸降采样后重新编码：不透明转 JPEG（体积小一个数量级），带透明通道保留 PNG */
+  const IMG_MAX_SCALE = 2;      /* 每 pt 最多 2 像素，约 144dpi */
+  const IMG_MAX_SIDE = 1800;    /* 单边像素上限 */
+  async function compressImage(bitmap, wPt, hPt) {
+    const bw = bitmap.width, bh = bitmap.height;
+    let scale = Math.min(1, (wPt * IMG_MAX_SCALE) / bw, (hPt * IMG_MAX_SCALE) / bh, IMG_MAX_SIDE / Math.max(bw, bh));
+    if (!(scale > 0)) scale = 1;
+    const tw = Math.max(1, Math.round(bw * scale));
+    const th = Math.max(1, Math.round(bh * scale));
+    const c = document.createElement('canvas');
+    c.width = tw; c.height = th;
+    const g = c.getContext('2d');
+    g.drawImage(bitmap, 0, 0, tw, th);
+    /* 抽样检测是否真有半透明像素 */
+    let alpha = false;
+    try {
+      const d = g.getImageData(0, 0, tw, th).data;
+      const step = 4 * Math.max(1, Math.floor((tw * th) / 50000));
+      for (let i = 3; i < d.length; i += step) { if (d[i] < 250) { alpha = true; break; } }
+    } catch (e) { alpha = true; }
+    const mime = alpha ? 'image/png' : 'image/jpeg';
+    const blob = await new Promise((res) => c.toBlob(res, mime, 0.86));
+    if (!blob) throw new Error('图片编码失败');
+    return { bytes: new Uint8Array(await blob.arrayBuffer()), mime: mime };
+  }
+
+  function drawShape(doc, page, fonts, s, H, imgMap) {
     const x = s.x, yTop = s.y, w = s.w, h = s.h;
     if (w <= 0.2 || h <= 0.2) return;
     const yPdf = H - yTop - h;
@@ -439,18 +568,11 @@
       }
     }
 
-    /* 图片 */
-    if (s.kind === 'pic' && s.data) {
-      let img = null;
-      try {
-        img = s.isPng ? doc.embedPng(s.data) : doc.embedJpg(s.data);
-      } catch (e) {
-        try { img = doc.embedPng(s.data); } catch (e2) { img = null; }
-      }
-      if (img) {
-        page.drawImage(img, { x: x, y: yPdf, width: w, height: h });
-        return;
-      }
+    /* 图片（已在 toPdf 里异步预嵌入并压缩，这里只按 src 取用） */
+    if (s.kind === 'pic') {
+      const img = imgMap && imgMap.get(s.src || '');
+      if (img) page.drawImage(img, { x: x, y: yPdf, width: w, height: h });
+      return;
     }
 
     /* 文字 */
@@ -510,20 +632,54 @@
     const fonts = await embedFonts(out, onProgress);
     const W = model.width, H = model.height;
 
+    /* ---- 先把用到的图片统一解码 / 降采样 / 重压缩 / 嵌入 ----
+       pdf-lib 的 embedPng/embedJpg 是异步接口，必须在绘制前 await 完，
+       之前直接同步取返回值导致每张图都抛错、整页图片全丢。 */
+    const wanted = new Map();      /* src -> { data, w, h, slide } */
+    const skipped = [];            /* 浏览器解不了的图（wmf / emf / wdp 等） */
+    model.slides.forEach((slide, si) => {
+      slide.shapes.forEach((s) => {
+        if (s.kind !== 'pic' || !s.data || !s.src) return;
+        const cur = wanted.get(s.src);
+        if (!cur) wanted.set(s.src, { data: s.data, w: s.w, h: s.h, slide: si + 1 });
+        else { cur.w = Math.max(cur.w, s.w); cur.h = Math.max(cur.h, s.h); }
+      });
+    });
+
+    const imgMap = new Map();     /* src -> PDFImage */
+    let imgDone = 0;
+    for (const [src, info] of wanted) {
+      try {
+        const mime = imageMimeOf(src);
+        if (!mime) {
+          skipped.push({ slide: info.slide, src: src });
+        } else {
+          const bitmap = await createImageBitmap(new Blob([info.data], { type: mime }));
+          const r = await compressImage(bitmap, info.w, info.h);
+          if (bitmap.close) bitmap.close();
+          const img = r.mime === 'image/png' ? await out.embedPng(r.bytes) : await out.embedJpg(r.bytes);
+          imgMap.set(src, img);
+        }
+      } catch (e) { skipped.push({ slide: info.slide, src: src }); }
+      imgDone++;
+      if (onProgress) onProgress(6 + Math.round((imgDone / Math.max(1, wanted.size)) * 12),
+        '正在处理图片 ' + imgDone + ' / ' + wanted.size);
+    }
+
     for (let i = 0; i < model.slides.length; i++) {
       const slide = model.slides[i];
       const page = out.addPage([W, H]);
       page.drawRectangle({ x: 0, y: 0, width: W, height: H, color: rgb(slide.bg || '#FFFFFF') });
       slide.shapes.forEach((s) => {
         try {
-          drawShape(out, page, fonts, s, H);
+          drawShape(out, page, fonts, s, H, imgMap);
         } catch (e) {
           /* 单个形状失败不影响整页，但记下来便于排查 */
           window.__pptShapeErr = window.__pptShapeErr || [];
           if (window.__pptShapeErr.length < 5) window.__pptShapeErr.push(String(e && e.message || e));
         }
       });
-      if (onProgress) onProgress(6 + Math.round(((i + 1) / model.slides.length) * 88),
+      if (onProgress) onProgress(18 + Math.round(((i + 1) / model.slides.length) * 78),
         '正在排版第 ' + (i + 1) + ' / ' + model.slides.length + ' 页');
     }
 
@@ -533,7 +689,8 @@
     return {
       blob: new Blob([data], { type: 'application/pdf' }),
       slides: model.slides.length,
-      width: W, height: H
+      width: W, height: H,
+      skipped: skipped
     };
   };
 
