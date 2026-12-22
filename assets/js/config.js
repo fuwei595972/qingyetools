@@ -99,7 +99,7 @@ window.TOOLS = [
   /* ==================== 格式转换 ==================== */
   {
     id: 'convert', name: '格式转换', group: 'convert',
-    icon: 'layers', hue: 152, output: 'auto',
+    icon: 'layers', hue: 152, output: 'auto', allKinds: true,
     short: 'PDF、Word、Excel、PPT、图片、文本，任选目标格式。',
     desc: '不用先想「我要从什么转成什么」，把文件拖进来、选一个目标格式就行。PDF → Word 会重建可编辑段落，Word / Excel / PPT → PDF 会保留原来的排版。',
     actionLabel: '开始转换'
@@ -120,7 +120,7 @@ window.TOOLS = [
   },
   {
     id: 'table-csv', name: '表格转 CSV', group: 'convert',
-    icon: 'csv', hue: 168, output: 'csv',
+    icon: 'csv', hue: 168, output: 'csv', inputs: ['pdf', 'docx', 'xlsx', 'pptx', 'csv'],
     short: 'Excel / CSV / 带表格的 PDF 都能导出成 CSV。',
     desc: '选择工作表导出为 CSV，可选逗号 / 分号 / 制表符分隔，并带上 UTF-8 BOM 让 Excel 正确识别中文。',
     actionLabel: '导出 CSV'
@@ -185,7 +185,7 @@ window.TOOLS = [
   {
     id: 'translate', name: '文档翻译', group: 'edit',
     icon: 'translate', hue: 210, output: 'same', multi: false,
-    outputs: ['same', 'pdf', 'docx', 'txt'],
+    outputs: ['same', 'pdf', 'docx', 'txt'], inputs: ['pdf', 'docx', 'xlsx', 'pptx', 'txt', 'csv'],
     short: '中英互译，字体、字号与段落样式照旧。',
     desc: '逐段翻译，按原来的字号、加粗、对齐与表格结构重新排版。PDF 与 Word 输出同格式的新文件；Excel、PPT 等先排成 PDF 再翻译，版式不走样。',
     actionLabel: '开始翻译'
