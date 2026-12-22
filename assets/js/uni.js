@@ -119,7 +119,7 @@
     if (kind === 'pptx') {
       tick(onProgress, 10, '正在把幻灯片排成 PDF');
       const r = await window.PPT.toPdf(file, {}, onProgress);
-      return { blob: r.blob, name: stem + '.pdf', pages: r.slides, from: 'pptx' };
+      return { blob: r.blob, name: stem + '.pdf', pages: r.slides, from: 'pptx', skipped: r.skipped };
     }
 
     if (kind === 'csv') {
@@ -201,7 +201,7 @@
     if (!target) throw new Error('请先选择要输出成什么格式');
     if (target === 'pdf') {
       const r = await UNI.toPdf(file, onProgress, opt);
-      return { blob: r.blob, name: r.name, converted: src !== 'pdf', from: src, pages: r.pages };
+      return { blob: r.blob, name: r.name, converted: src !== 'pdf', from: src, pages: r.pages, skipped: r.skipped };
     }
     const mid = await UNI.toPdf(file, onProgress, opt);
     const midFile = asFile(mid.blob, mid.name);
